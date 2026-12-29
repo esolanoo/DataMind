@@ -1,0 +1,58 @@
+datamind/
+│
+├── data/
+│   └── Dictionary y csvs
+|
+├── frontend/
+│   └── React + TypeScript
+│
+├── backend/
+│   ├── main.py
+│   │
+│   ├── api/
+│   │   ├── auth.py
+│   │   ├── chat.py
+│   │   ├── queries.py
+│   │   ├── dashboard.py
+│   │   └── admin.py
+│   │
+│   ├── core/
+│   │   ├── config.py
+│   │   └── database.py
+│   │
+│   ├── security/
+│   │   ├── authentication.py
+│   │   ├── authorization.py
+│   │   ├── policies.py
+│   │   └── sql_security_engine.py
+│   │
+│   ├── ai/
+│   │   ├── llm_provider.py
+│   │   ├── schema_context.py
+│   │   ├── text_to_sql.py
+│   │   └── result_interpreter.py
+│   │
+│   ├── services/
+│   │   ├── query_executor.py
+│   │   ├── chart_generator.py
+│   │   └── audit_service.py
+│   │
+│   └── models/
+│
+├── database/
+│   ├── ddl/
+│   ├── views/
+│   └── seeds/
+│
+├── etl/
+│   └── load_olist.py
+│
+├── evaluation/
+│   ├── questions.json
+│   ├── expected_sql/
+│   ├── test_text_to_sql.py
+│   └── test_security.py
+│
+├── docs/
+│
+└── README.md

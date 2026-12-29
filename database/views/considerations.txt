@@ -1,0 +1,3 @@
+1. No sumar pagos desde vw_sales directamente. El total de pagos se repite por cada artículo de una orden.
+2. No confundir ventas con pagos. price + freight_value representa el valor comercial de los artículos y sus fletes; payment_value representa los pagos registrados.
+3. No confundir customer_id con customer_unique_id. El segundo es el identificador adecuado para contar clientes únicos.
