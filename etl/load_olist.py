@@ -41,10 +41,7 @@ def prepare_dataframe(table_name, dataframe):
 
     # Convert date columns to datetime.
     for column in DATE_COLUMNS.get(table_name, []):
-        df[column] = pd.to_datetime(
-            df[column],
-            errors="raise"
-        )
+        df[column] = pd.to_datetime(df[column], errors="raise")
 
     # Azure generates this identity column automatically.
     if table_name == "order_reviews":
@@ -53,11 +50,7 @@ def prepare_dataframe(table_name, dataframe):
     # Convert Pandas nullable integers to Python objects/None.
     for column in df.columns:
         if str(df[column].dtype) == "Int64":
-            df[column] = (
-                df[column]
-                .astype(object)
-                .where(df[column].notna(), None)
-            )
+            df[column] = (df[column].astype(object).where(df[column].notna(), None))
 
     # Replace remaining Pandas missing values with None.
     df = df.astype(object).where(pd.notna(df), None)
@@ -70,13 +63,7 @@ def validate_columns(table_name, dataframe, engine):
 
     inspector = inspect(engine)
 
-    sql_columns = {
-        column["name"]
-        for column in inspector.get_columns(
-            table_name,
-            schema="core"
-        )
-    }
+    sql_columns = {column["name"] for column in inspector.get_columns(table_name, schema="core")}
 
     df_columns = set(dataframe.columns)
 
@@ -114,13 +101,9 @@ def load_core(core, engine, clear_existing=False, batch_size=2000):
     # Prepare and validate all DataFrames before opening the transaction.
     for table in LOAD_ORDER:
         print(f"Preparing {table}...")
-
         df = prepare_dataframe(table, core[table])
-
         validate_columns(table, df, engine)
-
         prepared[table] = df
-
         print(f"  {len(df):,} rows ready.")
 
     with engine.begin() as connection:
@@ -130,9 +113,7 @@ def load_core(core, engine, clear_existing=False, batch_size=2000):
             print("\nDeleting existing records...")
 
             for table in reversed(LOAD_ORDER):
-                connection.execute(
-                    text(f"DELETE FROM core.[{table}]")
-                )
+                connection.execute(text(f"DELETE FROM core.[{table}]"))
 
         # Insert parent tables before child tables.
         for table in LOAD_ORDER:
@@ -159,10 +140,7 @@ def load_core(core, engine, clear_existing=False, batch_size=2000):
 
     with engine.connect() as connection:
         for table in LOAD_ORDER:
-            count = connection.execute(
-                text(f"SELECT COUNT(*) FROM core.[{table}]")
-            ).scalar_one()
-
+            count = connection.execute(text(f"SELECT COUNT(*) FROM core.[{table}]")).scalar_one()
             expected = len(core[table])
 
             print(

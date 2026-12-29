@@ -29,8 +29,4 @@ connection_url = URL.create(
     }
 )
 
-engine = create_engine(
-    connection_url,
-    fast_executemany=True,
-    pool_pre_ping=True
-)
+engine = create_engine(connection_url, fast_executemany=True, pool_pre_ping=True)
