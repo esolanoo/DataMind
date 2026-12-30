@@ -9,6 +9,7 @@ SQL dialect: Microsoft SQL Server (T-SQL)
 """
 
 import re
+import time
 from dataclasses import dataclass
 from typing import Optional
 
@@ -33,7 +34,6 @@ ALLOWED_VIEWS = {
 }
 
 ALLOWED_SCHEMA = "analytics"
-
 MAX_QUESTION_LENGTH = 2000
 
 
@@ -43,14 +43,39 @@ MAX_QUESTION_LENGTH = 2000
 
 @dataclass
 class SQLGenerationResult:
-    """Standardized result from the Text-to-SQL engine."""
+    """Result and diagnostic information from SQL generation."""
 
     question: str
-    sql: str
-    model: str
+    sql: Optional[str]
+    model: Optional[str]
+
     prompt_tokens: Optional[int] = None
     completion_tokens: Optional[int] = None
     total_tokens: Optional[int] = None
+
+    finish_reason: Optional[str] = None
+    response_id: Optional[str] = None
+    duration_seconds: Optional[float] = None
+
+    status: str = "success"
+    error: Optional[str] = None
+
+    # Original unprocessed LLM response.
+    raw_response: Optional[str] = None
+
+
+class SQLGenerationError(Exception):
+    """
+    Exception raised when SQL extraction or validation fails.
+
+    The result attribute preserves the generation metadata,
+    including the original response and generated SQL.
+    """
+
+    def __init__(self, message: str, result: SQLGenerationResult):
+
+        super().__init__(message)
+        self.result = result
 
 
 # ============================================================
@@ -58,15 +83,14 @@ class SQLGenerationResult:
 # ============================================================
 
 def extract_sql(response: str) -> str:
-    """
-    Extracts SQL from the LLM response.
-
-    Supports responses with or without Markdown fences.
-    """
+    """Extracts SQL from an LLM response."""
 
     response = response.strip()
 
-    # Remove Markdown SQL fences
+    if not response:
+        raise ValueError("The LLM returned an empty response.")
+
+    # Extract SQL from Markdown fences.
     match = re.search(
         r"```(?:sql)?\s*(.*?)```",
         response,
@@ -76,7 +100,7 @@ def extract_sql(response: str) -> str:
     if match:
         response = match.group(1).strip()
 
-    # Remove optional SQL prefix
+    # Remove optional SQL prefix.
     response = re.sub(
         r"^SQL\s*:\s*",
         "",
@@ -84,13 +108,10 @@ def extract_sql(response: str) -> str:
         flags=re.IGNORECASE
     )
 
-    # Remove trailing semicolon
-    # response = response.rstrip().rstrip(";").strip()
-
     if not response:
-        raise ValueError("The generated SQL is empty.")
+        raise ValueError("The extracted SQL is empty.")
 
-    return response
+    return response.strip()
 
 
 # ============================================================
@@ -107,20 +128,30 @@ def validate_generated_sql(sql: str) -> None:
     """
 
     try:
-        parsed_queries = sqlglot.parse(sql,read="tsql")
+        parsed_queries = sqlglot.parse(sql, read="tsql")
 
-    except:
-        raise ValueError("Invalid T-SQL syntax:")
+    except sqlglot.errors.ParseError as error: # type: ignore
+        raise ValueError(
+            f"Invalid T-SQL syntax: {error}"
+        ) from error
 
-    # Only one statement is allowed
-    parsed_queries = [query for query in parsed_queries if query is not None]
+    except Exception as error:
+        raise ValueError(
+            f"SQL parsing failed: {error}"
+        ) from error
+
+    # Remove empty statements.
+    parsed_queries = [
+        query for query in parsed_queries
+        if query is not None
+    ]
 
     if len(parsed_queries) != 1:
         raise ValueError("Only one SQL statement is allowed.")
 
     tree = parsed_queries[0]
 
-    # Only SELECT-like query structures are allowed
+    # Only SELECT-like query structures are allowed.
     allowed_query_types = (
         exp.Select,
         exp.Union,
@@ -131,7 +162,7 @@ def validate_generated_sql(sql: str) -> None:
     if not isinstance(tree, allowed_query_types):
         raise ValueError("Only SELECT queries are allowed.")
 
-    # Reject modification and administrative operations
+    # Reject modification and administrative operations.
     forbidden_types = (
         exp.Insert,
         exp.Update,
@@ -145,35 +176,50 @@ def validate_generated_sql(sql: str) -> None:
     )
 
     for node in tree.walk():
-        if isinstance(node, forbidden_types):
-            raise ValueError(f"Forbidden SQL operation: {type(node).__name__}")
 
-        # Reject SELECT INTO
+        if isinstance(node, forbidden_types):
+            raise ValueError(
+                f"Forbidden SQL operation: {type(node).__name__}"
+            )
+
+        # Reject SELECT INTO.
         if isinstance(node, exp.Into):
-            raise ValueError("SELECT INTO operations are not allowed.")
-        
-    # Collect CTE names
-    cte_names = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
-    
-    # Only analytics views can be referenced
+            raise ValueError(
+                "SELECT INTO operations are not allowed."
+            )
+
+    # Collect CTE names.
+    cte_names = {
+        cte.alias_or_name.lower()
+        for cte in tree.find_all(exp.CTE)
+    }
+
+    # Only analytics views and local CTE references are allowed.
     tables = list(tree.find_all(exp.Table))
 
     if not tables:
-        raise ValueError("The query must reference an analytics view.")
+        raise ValueError(
+            "The query must reference an analytics view."
+        )
 
     for table in tables:
+
         table_name = table.name.lower()
         schema_name = (table.db or "").lower()
-        
-        # SQLGlot también identifica los nombres de las CTE como tablas.
+
+        # Allow references to CTEs.
         if table_name in cte_names and not schema_name:
             continue
-        
+
         if table_name not in ALLOWED_VIEWS:
-            raise ValueError( f"Table or view not allowed: {table_name}")
+            raise ValueError(
+                f"Table or view not allowed: {table_name}"
+            )
 
         if schema_name != ALLOWED_SCHEMA:
-            raise ValueError(f"Only the {ALLOWED_SCHEMA} schema is allowed.")
+            raise ValueError(
+                f"Only the {ALLOWED_SCHEMA} schema is allowed."
+            )
 
 
 # ============================================================
@@ -181,10 +227,7 @@ def validate_generated_sql(sql: str) -> None:
 # ============================================================
 
 class TextToSQLEngine:
-    """
-    Coordinates semantic context, LLM generation
-    and preliminary SQL validation.
-    """
+    """Coordinates semantic context, generation and validation."""
 
     def __init__(self):
 
@@ -192,16 +235,7 @@ class TextToSQLEngine:
         self.system_prompt = get_system_prompt()
 
     def generate_sql(self, question: str) -> SQLGenerationResult:
-        """
-        Converts a natural language question into SQL.
-
-        Args:
-            question: User's analytical question.
-
-        Returns:
-            SQLGenerationResult containing generated SQL
-            and token usage.
-        """
+        """Converts a natural language question into SQL."""
 
         question = question.strip()
 
@@ -218,25 +252,52 @@ class TextToSQLEngine:
             },
             {
                 "role": "user",
-                "content": (f"Generate a T-SQL query for the following business question:\n\n {question}"
+                "content": (
+                    "Generate a T-SQL query for the following "
+                    f"business question:\n\n{question}"
                 )
             }
         ]
 
-        # Generate SQL
+        start_time = time.perf_counter()
+
+        # Generate SQL.
         llm_response = self.llm.generate(messages)
 
-        # Extract SQL
-        sql = extract_sql(llm_response.content)
+        duration = time.perf_counter() - start_time
 
-        # Preliminary validation
-        validate_generated_sql(sql)
-
-        return SQLGenerationResult(
+        # Base diagnostic result. It is retained even if
+        # extraction or validation subsequently fails.
+        result = SQLGenerationResult(
             question=question,
-            sql=sql,
+            sql=None,
             model=llm_response.model,
             prompt_tokens=llm_response.prompt_tokens,
             completion_tokens=llm_response.completion_tokens,
-            total_tokens=llm_response.total_tokens
+            total_tokens=llm_response.total_tokens,
+            finish_reason=llm_response.finish_reason,
+            response_id=llm_response.response_id,
+            duration_seconds=round(duration, 3),
+            raw_response=llm_response.content
         )
+
+        try:
+
+            # Extract SQL.
+            sql = extract_sql(llm_response.content)
+            result.sql = sql
+
+            # Preliminary validation.
+            validate_generated_sql(sql)
+
+            return result
+
+        except Exception as error:
+
+            result.status = "failed"
+            result.error = str(error)
+
+            raise SQLGenerationError(
+                message=str(error),
+                result=result
+            ) from error

@@ -1,3 +1,8 @@
 /data/raw
 .env
 /.vscode
+*.pyc
+*.pyc
+/evaluation/azure_results
+*.pyc
+backend/ai/__pycache__/schema_context.cpython-311.pyc

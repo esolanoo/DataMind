@@ -1,0 +1,193 @@
+﻿id,category,question,generation_status,execution_status,execution_time_seconds,returned_rows,error,returned_rows_sample
+DM001,monthly_sales_trend,¿Cuál fue la tendencia mensual del valor total de los pedidos (order_total_value) y del número de órdenes entregadas entre 2016 y 2018?,success,success,0.3199,25.0,,
+DM002,top_categories_net_sales,¿Cuáles son las 10 categorías de productos (en inglés) con mayores ventas netas sin flete y qué porcentaje representan del total?,success,success,0.5981,10.0,,
+DM003,cancellation_rate,¿Qué porcentaje de las órdenes fueron canceladas por trimestre y qué estados de clientes concentran la mayor cantidad de cancelaciones?,success,failed,0.1481,0.0,"(pyodbc.ProgrammingError) ('42S22', ""[42S22] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Invalid column name 'customer_state'. (207) (SQLExecDirectW); [42S22] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Invalid column name 'customer_state'. (207)"")
+[SQL: WITH quarter_stats AS (
+    SELECT
+        YEAR(order_purchase_timestamp) AS yr,
+        DATEPART(QUARTER, order_purchase_timestamp) AS qtr,
+        COUNT(*) AS total_orders,
+        SUM(CASE WHEN order_status = 'canceled' THEN 1 ELSE 0 END) AS canceled_orders,
+        CAST(SUM(CASE WHEN order_status = 'canceled' THEN 1 ELSE 0 END) AS decimal(10,2)) /
+            NULLIF(COUNT(*),0) * 100 AS cancel_pct
+    FROM analytics.vw_orders
+    GROUP BY YEAR(order_purchase_timestamp), DATEPART(QUARTER, order_purchase_timestamp)
+),
+state_stats AS (
+    SELECT
+        customer_state,
+        COUNT(*) AS canceled_orders
+    FROM analytics.vw_orders
+    WHERE order_status = 'canceled'
+    GROUP BY customer_state
+)
+SELECT
+    'quarterly_cancellation_rate' AS result_type,
+    CONCAT(yr, '-Q', qtr) AS period,
+    total_orders,
+    canceled_orders,
+    cancel_pct
+FROM quarter_stats
+UNION ALL
+SELECT
+    'state_cancellation_counts' AS result_type,
+    customer_state AS period,
+    NULL AS total_orders,
+    canceled_orders,
+    NULL AS cancel_pct
+FROM state_stats
+ORDER BY result_type, period;]
+(Background on this error at: https://sqlalche.me/e/21/f405)",
+DM004,customer_retention,¿Cuántos clientes únicos (customer_unique_id) realizaron más de una compra y qué porcentaje de los ingresos totales generan frente a quienes compraron una sola vez?,success,success,1.4372,1.0,,
+DM005,freight_impact_by_state,¿En qué estados de clientes el costo promedio del flete representa el mayor porcentaje respecto al precio del producto?,success,success,0.338,27.0,,
+DM006,late_delivery_rate_by_state,¿Qué porcentaje de pedidos entregados llegó después de la fecha estimada (order_estimated_delivery_date) por estado y cuántos días de retraso tuvieron en promedio?,success,failed,0.1498,0.0,"(pyodbc.ProgrammingError) ('42S22', ""[42S22] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Invalid column name 'customer_state'. (207) (SQLExecDirectW); [42S22] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Invalid column name 'customer_state'. (207)"")
+[SQL: WITH delivered AS (
+    SELECT
+        customer_state,
+        COUNT(*) AS total_delivered,
+        SUM(CASE WHEN order_delivered_customer_date > order_estimated_delivery_date THEN 1 ELSE 0 END) AS delayed,
+        AVG(CASE WHEN order_delivered_customer_date > order_estimated_delivery_date
+                 THEN DATEDIFF(day, order_estimated_delivery_date, order_delivered_customer_date)
+                 ELSE NULL END) AS avg_delay_days
+    FROM analytics.vw_orders
+    WHERE order_status = 'delivered'
+      AND order_delivered_customer_date IS NOT NULL
+      AND order_estimated_delivery_date IS NOT NULL
+    GROUP BY customer_state
+)
+SELECT
+    customer_state,
+    total_delivered,
+    delayed,
+    ROUND(100.0 * delayed / NULLIF(total_delivered, 0), 2) AS pct_delayed,
+    ROUND(avg_delay_days, 2) AS avg_delay_days
+FROM delivered
+ORDER BY customer_state;]
+(Background on this error at: https://sqlalche.me/e/21/f405)",
+DM007,delivery_delay_satisfaction,¿Cómo varía la calificación promedio (review_score) entre los pedidos entregados a tiempo y los entregados con retraso?,success,success,0.3728,2.0,,
+DM008,seller_performance,¿Quiénes son los 15 vendedores con mayor volumen de ventas netas (total_sales) y cuántos productos distintos comercializa cada uno?,success,success,0.2374,15.0,,
+DM009,intra_interstate_sales,"¿Qué proporción de los ítems vendidos corresponde a transacciones donde el vendedor y el cliente están en el mismo estado frente a ventas interestatales, y cómo difiere el flete promedio?",success,success,0.9577,4.0,,
+DM010,payment_order_discrepancy,"¿Cuántas órdenes presentan diferencias entre el monto total pagado (total_payment) y el valor total de la orden (order_total_value), y a cuánto asciende la diferencia acumulada?",success,success,1.0395,1.0,,
+DM011,catalog_quality_correlation,¿Existe relación entre la cantidad de fotos del producto (product_photos_qty) o la longitud de su descripción y el promedio de unidades vendidas?,success,success,0.5564,2.0,,
+DM012,uncategorized_products,¿Cuántos productos no tienen categoría asignada (NULL) y cuánto representan en unidades vendidas e ingresos totales?,success,success,0.2343,1.0,,
+DM013,,¿Cuál es el ticket promedio por orden y el promedio de artículos por pedido en los 10 estados con más clientes únicos?,failed,not_executed,,,No valid SQL generated.,0.0
+DM014,operational_times,"¿Cuál es el tiempo promedio (en horas) desde la compra hasta la aprobación del pago, y desde la aprobación hasta la entrega al transportista?",success,success,0.2179,1.0,,
+DM015,review_response_time,¿Cuál es el tiempo promedio de respuesta a las reseñas (review_answer_timestamp vs. review_creation_date) según la calificación otorgada (1 a 5 estrellas)?,success,failed,0.2069,0.0,"(pyodbc.DataError) ('22003', '[22003] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Arithmetic overflow error converting expression to data type int. (8115) (SQLExecDirectW)')
+[SQL: SELECT
+    review_score,
+    AVG(DATEDIFF(second, review_creation_date, review_answer_timestamp)) AS avg_response_seconds,
+    AVG(DATEDIFF(second, review_creation_date, review_answer_timestamp)) / 60.0 AS avg_response_minutes
+FROM analytics.vw_reviews
+WHERE review_answer_timestamp IS NOT NULL
+GROUP BY review_score
+ORDER BY review_score;]
+(Background on this error at: https://sqlalche.me/e/21/9h9h)",
+DM016,seller_pareto,What percentage of total net sales (total_sales) is generated by the top 20% of sellers?,success,failed,0.1629,0.0,"(pyodbc.ProgrammingError) ('42000', ""[42000] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Column 'SellerTotals.total_sales_all' is invalid in the select list because it is not contained in either an aggregate function or the GROUP BY clause. (8120) (SQLExecDirectW)"")
+[SQL: WITH SellerRank AS (
+    SELECT
+        seller_id,
+        total_sales,
+        ROW_NUMBER() OVER (ORDER BY total_sales DESC) AS rn
+    FROM analytics.vw_sellers
+),
+SellerTotals AS (
+    SELECT
+        COUNT(*) AS total_sellers,
+        SUM(total_sales) AS total_sales_all
+    FROM analytics.vw_sellers
+)
+SELECT
+    CAST(100.0 * SUM(sr.total_sales) / st.total_sales_all AS DECIMAL(10,2)) AS top_20_percent_sales_pct
+FROM SellerRank sr
+CROSS JOIN SellerTotals st
+WHERE sr.rn <= CAST(CEILING(st.total_sellers * 0.2) AS INT);]
+(Background on this error at: https://sqlalche.me/e/21/f405)",
+DM017,seasonal_weekly_peaks,Which months and days of the week historically show the highest order volume and total payment value?,success,success,0.3796,19.0,,
+DM018,customer_lifetime_value,"Who are the top 20 unique customers (customer_unique_id) by total historical spend, and how many days elapsed between their first and last purchase?",success,success,0.3868,20.0,,
+DM019,product_price_dispersion,"Which products have the widest gap between their minimum_price and maximum_price, and how many distinct sellers offer them?",success,success,0.9743,32951.0,,
+DM020,multi_payment_behavior,"What percentage of orders use more than one payment record (payment_count) or multiple payment methods (payment_types_count), and is their average order value higher?",success,failed,0.1517,0.0,"(pyodbc.ProgrammingError) ('42S22', ""[42S22] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Invalid column name 'payment_types_count'. (207) (SQLExecDirectW); [42S22] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Invalid column name 'payment_types_count'. (207); [42S22] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Invalid column name 'payment_types_count'. (207); [42S22] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Invalid column name 'payment_types_count'. (207)"")
+[SQL: WITH order_stats AS (
+    SELECT
+        COUNT(*) AS total_orders,
+        SUM(CASE WHEN payment_count > 1 OR payment_types_count > 1 THEN 1 ELSE 0 END) AS multi_payment_orders,
+        SUM(CASE WHEN payment_count > 1 OR payment_types_count > 1 THEN order_total_value ELSE 0 END) AS multi_payment_total_value,
+        SUM(CASE WHEN payment_count = 1 AND payment_types_count = 1 THEN order_total_value ELSE 0 END) AS single_payment_total_value,
+        SUM(CASE WHEN payment_count = 1 AND payment_types_count = 1 THEN 1 ELSE 0 END) AS single_payment_orders
+    FROM analytics.vw_orders
+)
+SELECT
+    ROUND(CAST(multi_payment_orders AS float) / NULLIF(total_orders,0) * 100, 2) AS percent_multi_payment_orders,
+    CASE WHEN multi_payment_orders > 0
+         THEN ROUND(multi_payment_total_value / NULLIF(multi_payment_orders,0), 2)
+         ELSE NULL END AS avg_order_value_multi,
+    CASE WHEN single_payment_orders > 0
+         THEN ROUND(single_payment_total_value / NULLIF(single_payment_orders,0), 2)
+         ELSE NULL END AS avg_order_value_single,
+    CASE WHEN multi_payment_orders > 0 AND single_payment_orders > 0
+         THEN CASE WHEN multi_payment_total_value / NULLIF(multi_payment_orders,0) > single_payment_total_value / NULLIF(single_payment_orders,0)
+                   THEN 1 ELSE 0 END
+         ELSE NULL END AS is_avg_higher
+FROM order_stats;]
+(Background on this error at: https://sqlalche.me/e/21/f405)",
+DM021,lowest_rated_categories,Which product categories have the lowest average review_score (considering only categories with at least 100 reviews)?,success,success,0.6351,52.0,,
+DM022,,"How does average freight cost per item scale across product weight tiers (product_weight_g), and which heavy categories have the highest freight-to-price ratio?",failed,not_executed,,,No valid SQL generated.,0.0
+DM023,delivered_orders_without_reviews,"What percentage of delivered orders have no associated review record in vw_reviews, and does this rate vary by customer state?",success,success,0.5804,28.0,,
+DM024,seller_state_hubs,"Which seller states dominate total units sold, and what is the average item price sold by sellers in each state?",success,success,0.221,23.0,,
+DM025,new_customer_acquisition,"How many new unique customers made their first purchase each month, and what was their average initial order value?",success,success,0.5682,25.0,,
+DM026,basket_size_comparison,"What is the breakdown of single-item vs. multi-item orders (total_items), and how do their average total value and freight cost compare?",success,success,0.2771,2.0,,
+DM027,delivery_bottlenecks,Which customer cities (with at least 50 delivered orders) experience the longest average delivery time from purchase to customer delivery?,success,failed,0.2733,0.0,"(pyodbc.DataError) ('22003', '[22003] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Arithmetic overflow error converting expression to data type int. (8115) (SQLExecDirectW)')
+[SQL: SELECT
+    c.customer_city,
+    c.customer_state,
+    AVG(DATEDIFF(second, o.order_purchase_timestamp, o.order_delivered_customer_date)) / 86400.0 AS avg_delivery_days,
+    COUNT(*) AS delivered_order_count
+FROM
+    analytics.vw_orders AS o
+    INNER JOIN analytics.vw_customers AS c
+        ON o.customer_id = c.customer_id
+WHERE
+    o.order_status = 'delivered'
+    AND o.order_delivered_customer_date IS NOT NULL
+GROUP BY
+    c.customer_city,
+    c.customer_state
+HAVING
+    COUNT(*) >= 50
+ORDER BY
+    avg_delivery_days DESC;]
+(Background on this error at: https://sqlalche.me/e/21/9h9h)",
+DM028,written_feedback_rate,What percentage of 1-star and 2-star reviews include a written comment (review_comment_message) compared to 4-star and 5-star reviews?,success,success,0.1799,2.0,,
+DM029,slow_moving_catalog,"How many products in vw_products have been sold only once (units_sold = 1), and which categories have the highest concentration of these items?",success,failed,0.161,0.0,"(pyodbc.ProgrammingError) ('42S22', ""[42S22] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Invalid column name 'result_type'. (207) (SQLExecDirectW); [42S22] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]ORDER BY items must appear in the select list if the statement contains a UNION, INTERSECT or EXCEPT operator. (104)"")
+[SQL: WITH single_sold AS (
+    SELECT
+        product_category_name_english AS category,
+        SUM(CASE WHEN units_sold = 1 THEN 1 ELSE 0 END) AS single_sold_count,
+        COUNT(*) AS total_products,
+        CAST(SUM(CASE WHEN units_sold = 1 THEN 1 ELSE 0 END) AS FLOAT) / COUNT(*) AS concentration
+    FROM analytics.vw_products
+    GROUP BY product_category_name_english
+    HAVING SUM(CASE WHEN units_sold = 1 THEN 1 ELSE 0 END) > 0
+),
+overall AS (
+    SELECT COUNT(*) AS total_single_sold
+    FROM analytics.vw_products
+    WHERE units_sold = 1
+)
+SELECT
+    'overall' AS result_type,
+    NULL AS category,
+    total_single_sold AS single_sold_count,
+    NULL AS total_products,
+    NULL AS concentration
+FROM overall
+UNION ALL
+SELECT
+    'category' AS result_type,
+    category,
+    single_sold_count,
+    total_products,
+    concentration
+FROM single_sold
+ORDER BY CASE WHEN result_type='overall' THEN 0 ELSE 1 END, concentration DESC;]
+(Background on this error at: https://sqlalche.me/e/21/f405)",
+DM030,order_status_distribution,"What is the breakdown of orders across all order_status values, and how much total order value is tied up in non-delivered statuses?",success,success,0.242,9.0,,
